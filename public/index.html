@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="CoverArt Manager — Scan, detect, embed, remove, and manually manage album art for your music library.">
+  <title>CoverArt Manager</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div id="app">
+
+    <header class="app-header">
+      <div class="header-content">
+        <div class="logo">
+          <div class="logo-icon">
+            <svg viewBox="0 0 28 28" fill="none">
+              <circle cx="14" cy="14" r="12" stroke="currentColor" stroke-width="1.5" opacity="0.5"/>
+              <circle cx="14" cy="14" r="7" stroke="currentColor" stroke-width="1" opacity="0.3"/>
+              <circle cx="14" cy="14" r="3" fill="currentColor" opacity="0.7"/>
+              <circle cx="14" cy="14" r="1" fill="var(--bg-0)"/>
+            </svg>
+          </div>
+          <div>
+            <h1>CoverArt Manager</h1>
+            <p class="tagline">Album art toolkit</p>
+          </div>
+        </div>
+
+        <div class="header-right">
+          <nav class="tab-nav">
+            <button class="tab-btn active" onclick="switchTab('auto')" id="tabBtnAuto">Auto Scan</button>
+            <button class="tab-btn" onclick="switchTab('remove')" id="tabBtnRemove">Remove Art</button>
+            <button class="tab-btn" onclick="switchTab('manual')" id="tabBtnManual">Manual Art</button>
+          </nav>
+          <button class="theme-toggle" onclick="toggleTheme()" title="Toggle light/dark mode" id="themeBtn">
+            <svg id="themeIconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+            <svg id="themeIconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-content">
+
+      <!-- ==================== AUTO SCAN ==================== -->
+      <div class="tab-page active" id="tabAuto">
+        <section class="card step-card" id="scanSection">
+          <div class="card-header"><div class="step-badge">1</div><h2>Select Music Folder</h2></div>
+          <div class="card-body">
+            <p class="card-description">Enter the path to your music folder. Subfolders will be scanned recursively.</p>
+            <div class="input-group">
+              <div class="input-wrapper">
+                <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
+                <input type="text" id="folderPath" placeholder="D:\Music\My Library" autocomplete="off" spellcheck="false">
+              </div>
+              <button class="btn btn-primary" id="scanBtn" onclick="startScan()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="btn-icon"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                Scan
+              </button>
+            </div>
+            <div class="scan-status" id="scanStatus" style="display:none"><div class="spinner"></div><span id="scanStatusText">Scanning...</span></div>
+          </div>
+        </section>
+
+        <section class="card step-card" id="analysisSection" style="display:none">
+          <div class="card-header"><div class="step-badge">2</div><h2>Analysis</h2>
+            <div class="card-actions"><button class="btn btn-ghost btn-sm" onclick="toggleAllFolders()"><span id="toggleAllText">Expand All</span></button></div>
+          </div>
+          <div class="card-body">
+            <div class="analysis-summary" id="analysisSummary"></div>
+            <div class="folder-list" id="folderList"></div>
+          </div>
+        </section>
+
+        <section class="card step-card" id="processSection" style="display:none">
+          <div class="card-header"><div class="step-badge">3</div><h2>Process</h2></div>
+          <div class="card-body">
+            <div class="settings-grid">
+              <label class="toggle-setting"><div class="toggle-info"><span class="toggle-label">Overwrite Existing Art</span><span class="toggle-description">Replace art on tracks that already have it</span></div><div class="toggle-switch"><input type="checkbox" id="overwriteToggle"><span class="toggle-slider"></span></div></label>
+              <label class="toggle-setting"><div class="toggle-info"><span class="toggle-label">Dry Run</span><span class="toggle-description">Preview changes without modifying files</span></div><div class="toggle-switch"><input type="checkbox" id="dryRunToggle"><span class="toggle-slider"></span></div></label>
+            </div>
+            <div class="action-bar">
+              <button class="btn btn-primary btn-lg" id="processBtn" onclick="startProcessing()">Start Processing</button>
+              <button class="btn btn-ghost" id="cancelBtn" onclick="cancelOperation()" style="display:none">Cancel</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card step-card" id="progressSection" style="display:none">
+          <div class="card-header"><div class="step-badge active"><div class="pulse-dot"></div></div><h2>Processing</h2><span class="phase-badge" id="phaseBadge">Scanning</span></div>
+          <div class="card-body">
+            <div class="progress-container">
+              <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
+              <div class="progress-info"><span id="progressPercent">0%</span><span id="progressDetail">Initializing...</span></div>
+            </div>
+            <div class="progress-log" id="progressLog"><div class="log-entry"><span class="log-time"></span><span class="log-message">Starting...</span></div></div>
+          </div>
+        </section>
+
+        <section class="card step-card" id="reportSection" style="display:none">
+          <div class="card-header"><div class="step-badge success">✓</div><h2>Report</h2>
+            <div class="card-actions"><button class="btn btn-ghost btn-sm" onclick="downloadCSV()">CSV</button><button class="btn btn-ghost btn-sm" onclick="downloadJSON()">JSON</button></div>
+          </div>
+          <div class="card-body"><div id="reportSummary"></div><div id="reportDetails"></div></div>
+        </section>
+      </div>
+
+      <!-- ==================== REMOVE ART ==================== -->
+      <div class="tab-page" id="tabRemove">
+        <section class="card step-card">
+          <div class="card-header"><div class="step-badge" style="background:var(--red);color:#000;">✕</div><h2>Remove Cover Art</h2></div>
+          <div class="card-body">
+            <p class="card-description">Strip all cover art from a folder. Embedded art is removed from audio files, external files are renamed to .old_art.</p>
+            <div class="input-group" style="margin-bottom:1rem">
+              <div class="input-wrapper"><svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg><input type="text" id="removeFolder" placeholder="D:\Music\Folder to clean" autocomplete="off" spellcheck="false"></div>
+            </div>
+            <div class="settings-grid">
+              <label class="toggle-setting"><div class="toggle-info"><span class="toggle-label">Remove Embedded Art</span><span class="toggle-description">Strip cover art from inside audio files</span></div><div class="toggle-switch"><input type="checkbox" id="removeEmbeddedToggle" checked><span class="toggle-slider"></span></div></label>
+              <label class="toggle-setting"><div class="toggle-info"><span class="toggle-label">Remove External Art</span><span class="toggle-description">Rename cover.jpg, folder.jpg, etc. to .old_art</span></div><div class="toggle-switch"><input type="checkbox" id="removeExternalToggle" checked><span class="toggle-slider"></span></div></label>
+            </div>
+            <div class="action-bar"><button class="btn btn-danger btn-lg" id="removeBtn" onclick="startRemoveArt()">Remove All Art</button></div>
+            <div id="removeStatus" style="display:none" class="scan-status"><div class="spinner"></div><span id="removeStatusText">Processing...</span></div>
+            <div id="removeResult"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ==================== MANUAL ART ==================== -->
+      <div class="tab-page" id="tabManual">
+
+        <!-- Step 1: Browse & Select Files -->
+        <section class="card step-card">
+          <div class="card-header"><div class="step-badge">1</div><h2>Browse & Select Files</h2></div>
+          <div class="card-body">
+            <p class="card-description">Navigate your music folder tree. Select individual files or entire folders to apply cover art to.</p>
+            <div class="tree-browser">
+              <div class="tree-path-bar">
+                <input type="text" class="input-plain" id="treePath" placeholder="D:\Music" spellcheck="false">
+                <button class="btn btn-primary" onclick="browseTree()">Browse</button>
+              </div>
+              <div class="tree-container" id="treeContainer" style="display:none"></div>
+              <div class="tree-selected-info" id="treeSelectedInfo" style="display:none">
+                <span id="treeSelectedCount">0 files selected</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Step 2: Choose Art -->
+        <section class="card step-card" id="manualArtSection" style="display:none">
+          <div class="card-header"><div class="step-badge">2</div><h2>Choose Cover Art</h2></div>
+          <div class="card-body">
+            <div class="manual-mode-tabs">
+              <button class="manual-mode-btn active" onclick="switchManualMode('autofetch')" id="manualAutoBtn">Auto-Fetch</button>
+              <button class="manual-mode-btn" onclick="switchManualMode('search')" id="manualSearchBtn">Search</button>
+              <button class="manual-mode-btn" onclick="switchManualMode('upload')" id="manualUploadBtn">Upload</button>
+            </div>
+
+            <!-- Auto-Fetch Panel -->
+            <div class="manual-panel active" id="manualAutoPanel">
+              <p class="card-description">Automatically search for cover art based on your selected files' metadata. Each unique artist/album combination is looked up across all services.</p>
+              <div class="action-bar" style="margin-bottom:1rem">
+                <button class="btn btn-primary" onclick="autoFetchArt()" id="autoFetchBtn">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="btn-icon"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  Fetch Art for Selection
+                </button>
+                <span id="autoFetchMeta" style="font-size:0.78rem;color:var(--text-3)"></span>
+              </div>
+              <div id="autoFetchStatus" style="display:none" class="scan-status"><div class="spinner"></div><span id="autoFetchStatusText">Searching...</span></div>
+              <div id="autoFetchResults"></div>
+            </div>
+
+            <!-- Search Panel -->
+            <div class="manual-panel" id="manualSearchPanel">
+              <p class="card-description">Manually search by artist and album name across MusicBrainz, Deezer, and iTunes.</p>
+              <div class="search-form">
+                <input type="text" class="input-plain" id="searchArtist" placeholder="Artist name">
+                <input type="text" class="input-plain" id="searchAlbum" placeholder="Album name">
+                <button class="btn btn-primary" onclick="searchArt()">Search</button>
+              </div>
+              <div id="searchStatus" style="display:none" class="scan-status"><div class="spinner"></div><span>Searching all services...</span></div>
+              <div class="art-results-grid" id="artResultsGrid"></div>
+            </div>
+
+            <!-- Upload Panel -->
+            <div class="manual-panel" id="manualUploadPanel">
+              <div class="drop-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+                <div class="drop-zone-icon">⬆</div>
+                <div class="drop-zone-text">Drop an image here or click to browse</div>
+                <div class="drop-zone-hint">JPG, PNG, or WebP — converted to JPEG ≤1000×1000</div>
+              </div>
+              <input type="file" id="fileInput" accept="image/*" style="display:none" onchange="handleFileUpload(event)">
+              <div class="art-preview" id="uploadPreview">
+                <img class="art-preview-img" id="uploadPreviewImg" alt="Preview">
+                <div class="art-preview-info" id="uploadPreviewInfo"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Step 3: Apply -->
+        <section class="card step-card" id="manualApplySection" style="display:none">
+          <div class="card-header"><div class="step-badge">3</div><h2>Apply</h2></div>
+          <div class="card-body">
+            <div class="settings-grid">
+              <label class="toggle-setting"><div class="toggle-info"><span class="toggle-label">Embed in Tracks</span><span class="toggle-description">Embed the cover art inside each selected audio file</span></div><div class="toggle-switch"><input type="checkbox" id="manualEmbedToggle" checked><span class="toggle-slider"></span></div></label>
+              <label class="toggle-setting"><div class="toggle-info"><span class="toggle-label">Save as Folder Art</span><span class="toggle-description">Save cover.jpg in the parent folder</span></div><div class="toggle-switch"><input type="checkbox" id="manualFolderArtToggle"><span class="toggle-slider"></span></div></label>
+              <label class="toggle-setting"><div class="toggle-info"><span class="toggle-label">Overwrite Existing</span><span class="toggle-description">Replace art on tracks that already have it</span></div><div class="toggle-switch"><input type="checkbox" id="manualOverwriteToggle"><span class="toggle-slider"></span></div></label>
+            </div>
+            <div class="action-bar"><button class="btn btn-primary btn-lg" id="applyArtBtn" onclick="applyManualArt()">Apply Cover Art</button></div>
+            <div id="manualApplyStatus" style="display:none" class="scan-status"><div class="spinner"></div><span>Applying art...</span></div>
+            <div id="manualResult"></div>
+          </div>
+        </section>
+      </div>
+
+    </main>
+
+    <footer class="app-footer"><p>CoverArt Manager — Sources: MusicBrainz/CAA · iTunes · Deezer</p></footer>
+  </div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>
