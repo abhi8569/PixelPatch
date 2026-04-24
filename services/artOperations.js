@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const coverArtResolver = require('./coverArtResolver');
 const embedder = require('./embedder');
+const logger = require('./logger');
 
 /**
  * Process a single analyzed folder.
@@ -41,12 +42,12 @@ async function processFolder(folder, options = {}, onProgress) {
     folderArtAfter: [],
   };
 
-  const { overwrite = false } = options;
+  const { overwrite = false, embedInFiles = true, saveFolderArt = true } = options;
 
   if (folder.classification === 'uniform') {
-    await processUniformFolder(folder, report, overwrite, onProgress);
+    await processUniformFolder(folder, report, overwrite, embedInFiles, saveFolderArt, onProgress);
   } else if (folder.classification === 'mixed') {
-    await processMixedFolder(folder, report, overwrite, onProgress);
+    await processMixedFolder(folder, report, overwrite, embedInFiles, saveFolderArt, onProgress);
   }
 
   // Record final state of cover art files in the folder
@@ -58,7 +59,7 @@ async function processFolder(folder, options = {}, onProgress) {
 /**
  * Process a uniform album folder.
  */
-async function processUniformFolder(folder, report, overwrite, onProgress) {
+async function processUniformFolder(folder, report, overwrite, embedInFiles, saveFolderArt, onProgress) {
   const artist = folder.primaryArtist;
   const album = folder.primaryAlbum;
 
@@ -76,6 +77,7 @@ async function processUniformFolder(folder, report, overwrite, onProgress) {
     }
 
     coverArt = await coverArtResolver.resolve(artist, album);
+    logger.info('ART', coverArt ? `Art found via ${coverArt.source}` : 'No art from services', { artist, album });
   }
 
   if (!coverArt) {
@@ -95,6 +97,7 @@ async function processUniformFolder(folder, report, overwrite, onProgress) {
             type: 'extract',
             detail: `Extracted cover art from "${track.name}"`,
           });
+          logger.info('ART', `Extracted art from existing track: ${track.name}`, { folder: folder.name });
           break;
         }
       }
@@ -106,6 +109,7 @@ async function processUniformFolder(folder, report, overwrite, onProgress) {
       type: 'noArtFound',
       detail: `No cover art found for "${artist} - ${album}" from any source`,
     });
+    logger.warn('ART', `No art found for "${artist} - ${album}"`, { folder: folder.name });
   } else {
     report.operations.push({
       type: 'artFound',
@@ -115,7 +119,7 @@ async function processUniformFolder(folder, report, overwrite, onProgress) {
   }
 
   // Save folder cover art (cover.jpg) if we have art and folder doesn't have one
-  if (coverArt) {
+  if (coverArt && saveFolderArt) {
     const existingFolderArt = folder.coverArtFiles.length > 0;
     if (!existingFolderArt) {
       const coverPath = path.join(folder.path, 'cover.jpg');
@@ -127,6 +131,7 @@ async function processUniformFolder(folder, report, overwrite, onProgress) {
           path: coverPath,
           size: coverArt.buffer.length,
         });
+        logger.info('ART', `Created cover.jpg (${(coverArt.buffer.length / 1024).toFixed(0)}KB)`, { folder: folder.name });
       } catch (err) {
         report.operations.push({
           type: 'error',
@@ -137,6 +142,7 @@ async function processUniformFolder(folder, report, overwrite, onProgress) {
   }
 
   // Embed into tracks
+  if (embedInFiles) {
   for (let i = 0; i < folder.audioFiles.length; i++) {
     const track = folder.audioFiles[i];
 
@@ -176,6 +182,7 @@ async function processUniformFolder(folder, report, overwrite, onProgress) {
       fileReport.sizeAfter = result.sizeAfter;
       fileReport.source = coverArt.source;
       if (result.error) fileReport.error = result.error;
+      logger.info('EMBED', `${result.action}: ${track.name}`, { source: coverArt.source, sizeBefore: track.size, sizeAfter: result.sizeAfter });
     } else {
       fileReport.action = 'skipped';
       fileReport.source = 'no art available';
@@ -188,12 +195,13 @@ async function processUniformFolder(folder, report, overwrite, onProgress) {
 
     report.files.push(fileReport);
   }
+  } // end embedInFiles
 }
 
 /**
  * Process a mixed/compilation folder.
  */
-async function processMixedFolder(folder, report, overwrite, onProgress) {
+async function processMixedFolder(folder, report, overwrite, embedInFiles, saveFolderArt, onProgress) {
   // Step 1: Rename any folder-level cover art to .old_art
   for (const artFile of folder.coverArtFiles) {
     const newName = `${artFile.name}.old_art`;
@@ -215,6 +223,7 @@ async function processMixedFolder(folder, report, overwrite, onProgress) {
   }
 
   // Step 2: For each track, look up art individually and embed
+  if (embedInFiles) {
   for (let i = 0; i < folder.audioFiles.length; i++) {
     const track = folder.audioFiles[i];
 
@@ -289,6 +298,7 @@ async function processMixedFolder(folder, report, overwrite, onProgress) {
 
     report.files.push(fileReport);
   }
+  } // end embedInFiles
 }
 
 /**
@@ -338,6 +348,8 @@ async function processAll(analyzedFolders, options = {}, onProgress) {
         total: analyzedFolders.length,
       });
     }
+
+    logger.info('PROCESS', `Processing folder ${i + 1}/${analyzedFolders.length}: ${folder.name}`, { classification: folder.classification, tracks: folder.audioFiles.length });
 
     const report = await processFolder(folder, options, onProgress);
     reports.push(report);

@@ -142,7 +142,7 @@ router.post('/scan', async (req, res) => {
  * Returns an operation ID for tracking progress.
  */
 router.post('/process', async (req, res) => {
-  const { path: folderPath, paths: folderPaths, overwrite = false, dryRun = false } = req.body;
+  const { path: folderPath, paths: folderPaths, overwrite = false, embedInFiles = true, saveFolderArt = true } = req.body;
 
   // Support both single path and array of paths
   const allPaths = folderPaths && folderPaths.length > 0
@@ -174,7 +174,7 @@ router.post('/process', async (req, res) => {
     cancelled: false,
   };
 
-  logger.operation('PROCESS', { id: opId, paths: allPaths, overwrite, dryRun });
+  logger.operation('PROCESS', { id: opId, paths: allPaths, overwrite, embedInFiles, saveFolderArt });
 
   // Respond immediately with operation ID
   res.json({ success: true, operationId: opId });
@@ -216,43 +216,13 @@ router.post('/process', async (req, res) => {
 
       if (op.cancelled) throw new Error('Operation cancelled');
 
-      if (dryRun) {
-        // Dry run: generate report without modifying anything
-        op.progress.phase = 'report';
-        const dryReport = {
-          dryRun: true,
-          generatedAt: new Date().toISOString(),
-          summary: {
-            totalFolders: analysis.length,
-            uniformFolders: analysis.filter((f) => f.classification === 'uniform').length,
-            mixedFolders: analysis.filter((f) => f.classification === 'mixed').length,
-            totalTracks: totalFiles,
-            tracksWithArt: analysis.reduce((sum, f) => sum + f.hasEmbeddedArt, 0),
-            tracksWithoutArt: analysis.reduce((sum, f) => sum + f.needsEmbeddedArt, 0),
-          },
-          folders: analysis.map((f) => ({
-            path: f.path,
-            name: f.name,
-            classification: f.classification,
-            primaryAlbum: f.primaryAlbum,
-            primaryArtist: f.primaryArtist,
-            totalTracks: f.audioFiles.length,
-            needsEmbeddedArt: f.needsEmbeddedArt,
-            albums: f.albums,
-          })),
-        };
-        op.report = dryReport;
-        op.status = 'completed';
-        return;
-      }
-
       // Phase 3: Process
       op.progress.phase = 'processing';
       let filesProcessed = 0;
 
       const folderReports = await artOperations.processAll(
         analysis,
-        { overwrite },
+        { overwrite, embedInFiles, saveFolderArt },
         (p) => {
           if (op.cancelled) throw new Error('Operation cancelled');
 
@@ -768,6 +738,29 @@ router.post('/browse', async (req, res) => {
     });
   } catch (err) {
     logger.error('BROWSE', 'Browse failed', { path: folderPath, error: err.message });
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /api/logs
+ * Get today's log file content. Supports ?lines=N to tail the last N lines.
+ */
+router.get('/logs', (req, res) => {
+  try {
+    const logPath = logger.getLogPath();
+    const fs = require('fs');
+    if (!fs.existsSync(logPath)) {
+      return res.json({ success: true, content: 'No logs yet today.', path: logPath });
+    }
+    let content = fs.readFileSync(logPath, 'utf-8');
+    const lines = parseInt(req.query.lines);
+    if (lines && lines > 0) {
+      const allLines = content.split('\n');
+      content = allLines.slice(Math.max(0, allLines.length - lines)).join('\n');
+    }
+    res.json({ success: true, content, path: logPath });
+  } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });

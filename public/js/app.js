@@ -166,24 +166,41 @@ async function startProcessing() {
   const paths = raw.split('\n').map(p => p.trim()).filter(Boolean);
   if (!paths.length) return;
   const overwrite = document.getElementById('overwriteToggle').checked;
-  const dryRun = document.getElementById('dryRunToggle').checked;
+  const embedInFiles = document.getElementById('embedToggle').checked;
+  const saveFolderArt = document.getElementById('folderArtToggle').checked;
+
+  if (!embedInFiles && !saveFolderArt) {
+    return showError('processSection', 'Enable at least one option: Embed in Files or Save as Folder Art');
+  }
+
   document.getElementById('processBtn').disabled = true;
   document.getElementById('cancelBtn').style.display = 'inline-flex';
   show('progressSection');
-  document.getElementById('progressLog').innerHTML = `<div class="log-entry info"><span class="log-time">${timeNow()}</span><span class="log-message">Starting ${dryRun ? 'dry run' : 'processing'} for ${paths.length} folder(s)...</span></div>`;
+  document.getElementById('progressLog').innerHTML = `<div class="log-entry info"><span class="log-time">${timeNow()}</span><span class="log-message">Starting processing for ${paths.length} folder(s)...</span></div>`;
 
   try {
-    // Process first path (the backend handles recursive scanning)
-    // For multi-path, we process sequentially
-    const data = await api('POST', '/process', { path: paths[0], paths, overwrite, dryRun });
+    const data = await api('POST', '/process', { path: paths[0], paths, overwrite, embedInFiles, saveFolderArt });
     if (data.error) throw new Error(data.error);
     currentOperationId = data.operationId;
     saveSession();
     startPolling();
   } catch (err) {
     document.getElementById('processBtn').disabled = false;
-    hide('cancelBtn');
+    document.getElementById('cancelBtn').style.display = 'none';
     addLog('error', `Failed: ${err.message}`);
+  }
+}
+
+// --- Cancel ---
+async function cancelOperation() {
+  if (!currentOperationId) return;
+  try {
+    await api('POST', `/cancel/${currentOperationId}`);
+    addLog('warn', 'Cancellation requested — stopping after current file...');
+    document.getElementById('cancelBtn').disabled = true;
+    document.getElementById('cancelBtn').textContent = 'Cancelling...';
+  } catch (err) {
+    addLog('error', `Cancel failed: ${err.message}`);
   }
 }
 
@@ -204,9 +221,12 @@ function startPolling() {
 
       if (['completed', 'error', 'cancelled'].includes(s.status)) {
         clearInterval(pollTimer); pollTimer = null;
-        document.getElementById('processBtn').disabled = false; hide('cancelBtn');
+        document.getElementById('processBtn').disabled = false;
+        document.getElementById('cancelBtn').style.display = 'none';
+        document.getElementById('cancelBtn').disabled = false;
+        document.getElementById('cancelBtn').innerHTML = '✕ Cancel';
         if (s.status === 'error') { addLog('error', s.error); return; }
-        if (s.status === 'cancelled') { addLog('info', 'Cancelled'); return; }
+        if (s.status === 'cancelled') { addLog('info', 'Operation cancelled.'); return; }
         addLog('success', 'Completed!');
         if (s.hasReport) { try { renderReport(await api('GET', `/report/${currentOperationId}`)); } catch(e) { addLog('error', e.message); } }
       }
@@ -214,7 +234,6 @@ function startPolling() {
   }, 800);
 }
 
-async function cancelOperation() { if (currentOperationId) { await api('POST', `/cancel/${currentOperationId}`); addLog('info', 'Cancelling...'); } }
 
 function addLog(type, msg) {
   const log = document.getElementById('progressLog');
@@ -228,7 +247,6 @@ function addLog(type, msg) {
 function renderReport(report) {
   const s = report.summary;
   let h = '';
-  if (report.dryRun) h += '<div class="dry-run-banner">🔍 Dry run — no files modified</div>';
   if (report.durationFormatted) h += `<div class="report-duration">Completed in ${report.durationFormatted}</div>`;
   h += `<div class="report-summary-grid">
     <div class="report-stat"><div class="report-stat-value">${s.totalFolders}</div><div class="report-stat-label">Folders</div></div>
@@ -718,7 +736,8 @@ function saveSession() {
     treePath: document.getElementById('treePath')?.value || '',
     removeFolder: document.getElementById('removeFolder')?.value || '',
     overwrite: document.getElementById('overwriteToggle')?.checked || false,
-    dryRun: document.getElementById('dryRunToggle')?.checked || false,
+    embedInFiles: document.getElementById('embedToggle')?.checked ?? true,
+    saveFolderArt: document.getElementById('folderArtToggle')?.checked ?? true,
     removeEmbedded: document.getElementById('removeEmbeddedToggle')?.checked ?? true,
     removeExternal: document.getElementById('removeExternalToggle')?.checked ?? true,
     manualEmbed: document.getElementById('manualEmbedToggle')?.checked ?? true,
@@ -746,7 +765,7 @@ function attachPersistence() {
   });
 
   // Save on toggle change
-  const toggles = ['overwriteToggle', 'dryRunToggle', 'removeEmbeddedToggle', 'removeExternalToggle', 'manualEmbedToggle', 'manualFolderArtToggle', 'manualOverwriteToggle'];
+  const toggles = ['overwriteToggle', 'embedToggle', 'folderArtToggle', 'removeEmbeddedToggle', 'removeExternalToggle', 'manualEmbedToggle', 'manualFolderArtToggle', 'manualOverwriteToggle'];
   toggles.forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('change', () => saveSession());
@@ -767,7 +786,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (session.removeFolder) document.getElementById('removeFolder').value = session.removeFolder;
 
     document.getElementById('overwriteToggle').checked = session.overwrite || false;
-    document.getElementById('dryRunToggle').checked = session.dryRun || false;
+    document.getElementById('embedToggle').checked = session.embedInFiles ?? true;
+    document.getElementById('folderArtToggle').checked = session.saveFolderArt ?? true;
     document.getElementById('removeEmbeddedToggle').checked = session.removeEmbedded ?? true;
     document.getElementById('removeExternalToggle').checked = session.removeExternal ?? true;
     document.getElementById('manualEmbedToggle').checked = session.manualEmbed ?? true;
@@ -805,3 +825,77 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('treePath').addEventListener('keydown', e => { if (e.key === 'Enter') browseTree(); });
 });
 
+// ==========================================
+// Log Panel
+// ==========================================
+let logPanelTimer = null;
+
+function toggleLogPanel() {
+  const panel = document.getElementById('logPanel');
+  const btn = document.getElementById('logToggleBtn');
+  const isOpen = panel.classList.toggle('open');
+  btn.classList.toggle('active', isOpen);
+
+  if (isOpen) {
+    refreshLogPanel();
+    logPanelTimer = setInterval(refreshLogPanel, 3000);
+    initLogPanelResize();
+  } else {
+    if (logPanelTimer) { clearInterval(logPanelTimer); logPanelTimer = null; }
+  }
+}
+
+async function refreshLogPanel() {
+  const content = document.getElementById('logPanelContent');
+  const wasAtBottom = content.scrollHeight - content.scrollTop - content.clientHeight < 40;
+  try {
+    const data = await api('GET', '/logs?lines=500');
+    if (data.content) {
+      const lines = data.content.split('\n');
+      const html = lines.map(line => {
+        const escaped = esc(line);
+        if (!line.trim()) return '';
+        if (line.includes('[ERROR]')) return `<span class="log-line-error">${escaped}</span>`;
+        if (line.includes('[WARN]')) return `<span class="log-line-warn">${escaped}</span>`;
+        if (line.includes('[SUCCESS]')) return `<span class="log-line-success">${escaped}</span>`;
+        if (line.startsWith('═') || line.startsWith('─')) return `<span class="log-line-separator">${escaped}</span>`;
+        if (line.includes('OPERATION:') || line.includes('Time:')) return `<span class="log-line-separator"><b>${escaped}</b></span>`;
+        if (line.includes('| {')) return `<span class="log-line-detail">${escaped}</span>`;
+        return `<span class="log-line-info">${escaped}</span>`;
+      }).join('\n');
+      content.innerHTML = html;
+      if (wasAtBottom) content.scrollTop = content.scrollHeight;
+    }
+  } catch (err) {
+    content.textContent = 'Failed to load logs: ' + err.message;
+  }
+}
+
+// Drag-to-resize
+function initLogPanelResize() {
+  const panel = document.getElementById('logPanel');
+  const handle = document.getElementById('logPanelResize');
+  if (!handle || handle._bound) return;
+  handle._bound = true;
+
+  let startX, startW;
+  handle.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    startX = e.clientX;
+    startW = panel.offsetWidth;
+    panel.classList.add('resizing');
+    document.addEventListener('mousemove', onDrag);
+    document.addEventListener('mouseup', onStop);
+  });
+
+  function onDrag(e) {
+    const delta = startX - e.clientX;
+    const newW = Math.max(320, Math.min(window.innerWidth * 0.85, startW + delta));
+    panel.style.width = newW + 'px';
+  }
+  function onStop() {
+    panel.classList.remove('resizing');
+    document.removeEventListener('mousemove', onDrag);
+    document.removeEventListener('mouseup', onStop);
+  }
+}
