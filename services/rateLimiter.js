@@ -10,7 +10,6 @@ class RateLimiter {
     this.refillRate = refillRate;
     this.refillIntervalMs = refillIntervalMs;
     this.queue = [];
-    this.processing = false;
 
     // Refill tokens at the configured interval
     this._refillTimer = setInterval(() => {
@@ -30,22 +29,17 @@ class RateLimiter {
     });
   }
 
-  async _processQueue() {
-    if (this.processing) return;
-    this.processing = true;
-
+  _processQueue() {
+    // Process one item at a time — non-blocking loop
     while (this.queue.length > 0 && this.tokens >= 1) {
       this.tokens -= 1;
       const { fn, resolve, reject } = this.queue.shift();
-      try {
-        const result = await fn();
-        resolve(result);
-      } catch (err) {
-        reject(err);
-      }
-    }
 
-    this.processing = false;
+      // Fire and don't block — allows refill timer to dispatch next items
+      fn()
+        .then(resolve)
+        .catch(reject);
+    }
   }
 
   destroy() {

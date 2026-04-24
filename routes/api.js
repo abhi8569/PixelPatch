@@ -142,10 +142,15 @@ router.post('/scan', async (req, res) => {
  * Returns an operation ID for tracking progress.
  */
 router.post('/process', async (req, res) => {
-  const { path: folderPath, overwrite = false, dryRun = false } = req.body;
+  const { path: folderPath, paths: folderPaths, overwrite = false, dryRun = false } = req.body;
 
-  if (!folderPath) {
-    return res.status(400).json({ error: 'Folder path is required' });
+  // Support both single path and array of paths
+  const allPaths = folderPaths && folderPaths.length > 0
+    ? folderPaths.filter(p => p && p.trim())
+    : (folderPath ? [folderPath] : []);
+
+  if (!allPaths.length) {
+    return res.status(400).json({ error: 'At least one folder path is required' });
   }
 
   const opId = uuidv4();
@@ -169,7 +174,7 @@ router.post('/process', async (req, res) => {
     cancelled: false,
   };
 
-  logger.operation('PROCESS', { id: opId, path: folderPath, overwrite, dryRun });
+  logger.operation('PROCESS', { id: opId, paths: allPaths, overwrite, dryRun });
 
   // Respond immediately with operation ID
   res.json({ success: true, operationId: opId });
@@ -179,22 +184,30 @@ router.post('/process', async (req, res) => {
     try {
       const op = operations[opId];
 
-      // Phase 1: Scan
+      // Phase 1: Scan all paths
       op.progress.phase = 'scanning';
-      const scanResults = await scanner.scanAll(folderPath, (p) => {
+      let allScanResults = [];
+
+      for (let pi = 0; pi < allPaths.length; pi++) {
         if (op.cancelled) throw new Error('Operation cancelled');
-        if (p.type === 'scanFolder') {
-          op.progress.currentFolder = p.folder;
-          op.progress.foldersProcessed = p.current;
-          op.progress.totalFolders = p.total;
-        }
-      });
+        logger.info('PROCESS', `Scanning path ${pi + 1}/${allPaths.length}: ${allPaths[pi]}`);
+
+        const scanResults = await scanner.scanAll(allPaths[pi], (p) => {
+          if (op.cancelled) throw new Error('Operation cancelled');
+          if (p.type === 'scanFolder') {
+            op.progress.currentFolder = p.folder;
+            op.progress.foldersProcessed = allScanResults.length + p.current;
+            op.progress.totalFolders = allScanResults.length + p.total;
+          }
+        });
+        allScanResults = allScanResults.concat(scanResults);
+      }
 
       if (op.cancelled) throw new Error('Operation cancelled');
 
       // Phase 2: Analyze
       op.progress.phase = 'analyzing';
-      const analysis = analyzer.analyzeAll(scanResults);
+      const analysis = analyzer.analyzeAll(allScanResults);
 
       // Calculate total files
       const totalFiles = analysis.reduce((sum, f) => sum + f.audioFiles.length, 0);

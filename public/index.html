@@ -49,15 +49,15 @@
       <!-- ==================== AUTO SCAN ==================== -->
       <div class="tab-page active" id="tabAuto">
         <section class="card step-card" id="scanSection">
-          <div class="card-header"><div class="step-badge">1</div><h2>Select Music Folder</h2></div>
+          <div class="card-header"><div class="step-badge">1</div><h2>Select Music Folders</h2></div>
           <div class="card-body">
-            <p class="card-description">Enter the path to your music folder. Subfolders will be scanned recursively.</p>
+            <p class="card-description">Enter one or more folder paths (one per line). Subfolders will be scanned recursively.</p>
             <div class="input-group">
-              <div class="input-wrapper">
-                <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
-                <input type="text" id="folderPath" placeholder="D:\Music\My Library" autocomplete="off" spellcheck="false">
+              <div class="input-wrapper" style="flex:1">
+                <svg class="input-icon" style="top:14px;transform:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
+                <textarea id="folderPaths" rows="3" placeholder="D:\Music\My Library&#10;D:\Downloads\New Albums&#10;E:\FLAC Collection" autocomplete="off" spellcheck="false" style="width:100%;padding:9px 11px 9px 36px;background:var(--bg-input);border:1px solid var(--border-2);border-radius:8px;color:var(--text-1);font-family:'JetBrains Mono',monospace;font-size:0.82rem;outline:none;resize:vertical;line-height:1.6;transition:border-color 0.12s ease;min-height:48px"></textarea>
               </div>
-              <button class="btn btn-primary" id="scanBtn" onclick="startScan()">
+              <button class="btn btn-primary" id="scanBtn" onclick="startScan()" style="align-self:flex-start;margin-top:2px">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="btn-icon"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
                 Scan
               </button>

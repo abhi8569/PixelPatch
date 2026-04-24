@@ -77,20 +77,38 @@ function switchTab(tab) {
 // AUTO SCAN
 // ==========================================
 async function startScan() {
-  const folderPath = document.getElementById('folderPath').value.trim();
-  if (!folderPath) return showError('scanSection', 'Please enter a folder path');
+  const raw = document.getElementById('folderPaths').value.trim();
+  if (!raw) return showError('scanSection', 'Please enter at least one folder path');
+
+  const paths = raw.split('\n').map(p => p.trim()).filter(Boolean);
+  if (!paths.length) return showError('scanSection', 'Please enter at least one folder path');
 
   const btn = document.getElementById('scanBtn');
   btn.disabled = true;
   document.getElementById('scanStatus').style.display = 'flex';
-  document.getElementById('scanStatusText').textContent = 'Scanning folders and reading metadata...';
   hide('analysisSection'); hide('processSection'); hide('progressSection'); hide('reportSection');
 
   try {
-    const data = await api('POST', '/scan', { path: folderPath });
-    if (data.error) throw new Error(data.error);
-    scanData = data;
-    renderAnalysis(data);
+    // Scan each path and merge results
+    let allFolders = [];
+    const mergedSummary = {
+      totalFolders: 0, uniformFolders: 0, mixedFolders: 0,
+      totalTracks: 0, tracksWithArt: 0, tracksWithoutArt: 0, foldersWithArt: 0,
+    };
+
+    for (let i = 0; i < paths.length; i++) {
+      document.getElementById('scanStatusText').textContent = `Scanning ${i + 1}/${paths.length}: ${truncate(paths[i], 50)}`;
+      const data = await api('POST', '/scan', { path: paths[i] });
+      if (data.error) throw new Error(`${paths[i]}: ${data.error}`);
+
+      allFolders = allFolders.concat(data.folders);
+      for (const key of Object.keys(mergedSummary)) {
+        mergedSummary[key] += data.summary[key] || 0;
+      }
+    }
+
+    scanData = { success: true, summary: mergedSummary, folders: allFolders, paths };
+    renderAnalysis(scanData);
     hide('scanStatus');
     btn.disabled = false;
   } catch (err) {
@@ -144,18 +162,23 @@ function toggleAllFolders() {
 
 // --- Processing ---
 async function startProcessing() {
-  const folderPath = document.getElementById('folderPath').value.trim();
+  const raw = document.getElementById('folderPaths').value.trim();
+  const paths = raw.split('\n').map(p => p.trim()).filter(Boolean);
+  if (!paths.length) return;
   const overwrite = document.getElementById('overwriteToggle').checked;
   const dryRun = document.getElementById('dryRunToggle').checked;
   document.getElementById('processBtn').disabled = true;
   document.getElementById('cancelBtn').style.display = 'inline-flex';
   show('progressSection');
-  document.getElementById('progressLog').innerHTML = `<div class="log-entry info"><span class="log-time">${timeNow()}</span><span class="log-message">Starting ${dryRun ? 'dry run' : 'processing'}...</span></div>`;
+  document.getElementById('progressLog').innerHTML = `<div class="log-entry info"><span class="log-time">${timeNow()}</span><span class="log-message">Starting ${dryRun ? 'dry run' : 'processing'} for ${paths.length} folder(s)...</span></div>`;
 
   try {
-    const data = await api('POST', '/process', { path: folderPath, overwrite, dryRun });
+    // Process first path (the backend handles recursive scanning)
+    // For multi-path, we process sequentially
+    const data = await api('POST', '/process', { path: paths[0], paths, overwrite, dryRun });
     if (data.error) throw new Error(data.error);
     currentOperationId = data.operationId;
+    saveSession();
     startPolling();
   } catch (err) {
     document.getElementById('processBtn').disabled = false;
@@ -174,8 +197,8 @@ function startPolling() {
       document.getElementById('progressFill').style.width = `${p.percentage}%`;
       document.getElementById('progressPercent').textContent = `${p.percentage}%`;
       let d = '';
-      if (p.phase === 'scanning') d = `Folder ${p.foldersProcessed}/${p.totalFolders}`;
-      else if (p.phase === 'processing') d = p.currentFile || `${p.filesProcessed}/${p.totalFiles}`;
+      if (p.phase === 'scanning') d = `Folder ${p.foldersProcessed}/${p.totalFolders}${p.currentFolder ? ': ' + truncate(p.currentFolder, 40) : ''}`;
+      else if (p.phase === 'processing') d = p.currentFile || `${p.filesProcessed}/${p.totalFiles} files`;
       else if (p.phase === 'report') d = 'Generating report...';
       document.getElementById('progressDetail').textContent = d;
 
@@ -691,7 +714,7 @@ const SESSION_KEY = 'coverart_session';
 function saveSession() {
   const session = {
     activeTab: document.querySelector('.tab-btn.active')?.textContent?.trim().toLowerCase().replace(' ', '') || 'autoscan',
-    folderPath: document.getElementById('folderPath')?.value || '',
+    folderPaths: document.getElementById('folderPaths')?.value || '',
     treePath: document.getElementById('treePath')?.value || '',
     removeFolder: document.getElementById('removeFolder')?.value || '',
     overwrite: document.getElementById('overwriteToggle')?.checked || false,
@@ -716,7 +739,7 @@ function loadSession() {
 // Auto-save on changes
 function attachPersistence() {
   // Save on input change
-  const inputs = ['folderPath', 'treePath', 'removeFolder'];
+  const inputs = ['folderPaths', 'treePath', 'removeFolder'];
   inputs.forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('input', () => saveSession());
@@ -739,7 +762,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Restore session
   const session = loadSession();
   if (session) {
-    if (session.folderPath) document.getElementById('folderPath').value = session.folderPath;
+    if (session.folderPaths) document.getElementById('folderPaths').value = session.folderPaths;
     if (session.treePath) document.getElementById('treePath').value = session.treePath;
     if (session.removeFolder) document.getElementById('removeFolder').value = session.removeFolder;
 
@@ -778,7 +801,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Enter key shortcuts
-  document.getElementById('folderPath').addEventListener('keydown', e => { if (e.key === 'Enter') startScan(); });
+  document.getElementById('folderPaths').addEventListener('keydown', e => { if (e.key === 'Enter' && e.ctrlKey) startScan(); });
   document.getElementById('treePath').addEventListener('keydown', e => { if (e.key === 'Enter') browseTree(); });
 });
 

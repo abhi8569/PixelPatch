@@ -6,6 +6,21 @@
 const { limiters } = require('./rateLimiter');
 
 const USER_AGENT = 'CoverArtManager/1.0.0 (https://github.com/coverart-manager)';
+const FETCH_TIMEOUT = 15000; // 15 seconds
+
+/**
+ * Fetch with a timeout to prevent hanging.
+ */
+async function fetchWithTimeout(url, options = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT);
+  try {
+    const res = await fetch(url, { ...options, signal: controller.signal });
+    return res;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Search for album art via MusicBrainz → Cover Art Archive.
@@ -20,7 +35,7 @@ async function searchCoverArt(artist, album) {
       const query = encodeURIComponent(`release:"${album}" AND artist:"${artist}"`);
       const url = `https://musicbrainz.org/ws/2/release/?query=${query}&fmt=json&limit=5`;
 
-      const res = await fetch(url, {
+      const res = await fetchWithTimeout(url, {
         headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
       });
 
@@ -45,7 +60,7 @@ async function searchCoverArt(artist, album) {
     // Step 2: Fetch cover art from Cover Art Archive
     const artResult = await limiters.musicbrainz.execute(async () => {
       const url = `https://coverartarchive.org/release/${mbid}`;
-      const res = await fetch(url, {
+      const res = await fetchWithTimeout(url, {
         headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
       });
 
@@ -61,7 +76,7 @@ async function searchCoverArt(artist, album) {
 
       if (!imageUrl) return null;
 
-      const imgRes = await fetch(imageUrl, {
+      const imgRes = await fetchWithTimeout(imageUrl, {
         headers: { 'User-Agent': USER_AGENT },
       });
       if (!imgRes.ok) return null;
@@ -74,7 +89,11 @@ async function searchCoverArt(artist, album) {
 
     return artResult;
   } catch (err) {
-    console.error(`[MusicBrainz] Error searching for "${artist} - ${album}":`, err.message);
+    if (err.name === 'AbortError') {
+      console.error(`[MusicBrainz] Request timed out for "${artist} - ${album}"`);
+    } else {
+      console.error(`[MusicBrainz] Error searching for "${artist} - ${album}":`, err.message);
+    }
     return null;
   }
 }
